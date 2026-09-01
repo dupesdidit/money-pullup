@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Bot, QrCode, Users, Volume2 } from 'lucide-react';
+import { Bot, Users, Volume2 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { demoPlayers, songs } from '@/lib/demo-data';
 
 export function StageExperience() {
@@ -52,6 +53,6 @@ export function StageExperience() {
       <div className="stage-demo-players"><div className="demo-label"><Bot /> Demo players are keeping this round alive</div><div className="demo-row">{demoPlayers.map(player => <div key={player.name} className="demo-player"><i style={{ background: player.color }}>{player.initials}</i><span>{player.name}<small>DEMO</small></span></div>)}</div><p key={lastMove}>{lastMove}</p></div>
       <div className="stage-player"><iframe ref={player} title={`Money Pullup playback: ${nowPlaying.title}`} src={`https://www.youtube.com/embed/${nowPlaying.youtubeId}?enablejsapi=1&autoplay=1&mute=0&controls=1&playsinline=1&rel=0`} allow="autoplay; encrypted-media; picture-in-picture" /><button onClick={enableAudio} className={audioEnabled ? 'audio-ready' : ''}><Volume2 /> {audioEnabled ? 'SHOW AUDIO ON' : 'ENABLE SHOW AUDIO'}</button></div>
     </section>
-    <footer className="stage-footer"><div><small>Now playing · YouTube playback</small><strong>{nowPlaying.title} · {nowPlaying.artist}</strong></div><div className="stage-prize"><small>Tonight's top puller wins</small><strong>2 VIP tickets to Motion Sounds 2027</strong></div><div className="stage-qr"><QrCode /><span>Scan to join</span></div><div className="sponsor-bug">POWERED BY<br /><b>ISLAND WAVE</b></div></footer>
+    <footer className="stage-footer"><div><small>Now playing · YouTube playback</small><strong>{nowPlaying.title} · {nowPlaying.artist}</strong></div><div className="stage-prize"><small>Tonight's top puller wins</small><strong>2 VIP tickets to Motion Sounds 2027</strong></div><div className="stage-qr"><div className="qr-code"><QRCodeSVG value="https://money-pullup.dupesdidit.chatgpt.site/join/motion-sounds-2026" size={144} level="H" marginSize={2} bgColor="#ffffff" fgColor="#0b0914" title="Scan to join the Money Pull Up lobby" /></div><span><b>SCAN TO JOIN</b><small>Point your camera here</small></span></div><div className="sponsor-bug">POWERED BY<br /><b>ISLAND WAVE</b></div></footer>
   </main>;
 }
