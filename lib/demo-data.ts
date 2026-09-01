@@ -1,9 +1,9 @@
 export const songs = [
-  { id: 'famalay', title: 'Famalay', artist: 'Skinny Fabulous, Machel Montano & Bunji Garlin', votes: 31, color: '#ccff35' },
-  { id: 'like-glue', title: 'Like Glue', artist: 'Sean Paul', votes: 19, color: '#ff7033' },
+  { id: 'famalay', title: 'Famalay', artist: 'Skinny Fabulous, Machel Montano & Bunji Garlin', votes: 31, color: '#ccff35', youtubeId: 'SiINIZylAsA' },
+  { id: 'like-glue', title: 'Like Glue', artist: 'Sean Paul', votes: 19, color: '#ff7033', youtubeId: '0zZ2bifb338' },
   { id: 'big-people', title: 'Big People Party', artist: 'Farmer Nappy', votes: 11, color: '#a98fff' },
   { id: 'jerusalema', title: 'Jerusalema', artist: 'Master KG ft. Nomcebo', votes: 8, color: '#58d8ff' },
-  { id: 'soca-kingdom', title: 'Soca Kingdom', artist: 'Machel Montano & Superblue', votes: 5, color: '#ff5ca8' },
+  { id: 'soca-kingdom', title: 'Soca Kingdom', artist: 'Machel Montano & Superblue', votes: 5, color: '#ff5ca8', youtubeId: 'NfUIDCdks5c' },
 ];
 
 export const leaders = [
