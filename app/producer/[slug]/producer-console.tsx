@@ -1,0 +1,20 @@
+'use client';
+import { useState } from 'react';
+import Link from 'next/link';
+import { Activity, AlertTriangle, BarChart3, CircleStop, Gauge, Headphones, Music2, Pause, Play, QrCode, Radio, Settings, ShieldCheck, SkipForward, Trophy, Users } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { leaders, songs } from '@/lib/demo-data';
+
+export function ProducerConsole() {
+  const [running, setRunning] = useState(true); const [notice, setNotice] = useState('Autopilot is running');
+  return <main className="producer-shell"><aside className="producer-sidebar"><Link href="/" className="producer-logo">MP!</Link><nav>{[{i:Gauge,n:'Live'},{i:Music2,n:'Music'},{i:Radio,n:'Stage'},{i:ShieldCheck,n:'Sponsors'},{i:Users,n:'Players'},{i:Trophy,n:'Prize'},{i:BarChart3,n:'Analytics'},{i:Settings,n:'Settings'}].map(({i:Icon,n},idx)=><button key={n} className={idx===0?'active':''}><Icon /><span>{n}</span></button>)}</nav></aside>
+    <section className="producer-main"><header className="producer-header"><div><p className="kicker">Live show · Motion Sounds UK</p><h1>Show control</h1></div><div className="health"><span><i /> All systems ready</span><strong>86 connected</strong></div></header>
+      <div className="control-strip"><div><span className={running?'status-live':'status-paused'}>{running?'AUTOPILOT LIVE':'AUTOPILOT PAUSED'}</span><small>{notice}</small></div><div><Button variant="secondary" onClick={()=>{setRunning(!running);setNotice(running?'Show flow is safely paused':'Autopilot resumed')}}>{running?<Pause />:<Play />}{running?'Pause autopilot':'Resume autopilot'}</Button><Button variant="outline" onClick={()=>setNotice('QR is live on the Main Stage')}><QrCode />Show QR</Button><Button className="danger-button" onClick={()=>setNotice('Emergency skip armed — reason required')}><SkipForward />Emergency skip</Button><Button variant="destructive" onClick={()=>setNotice('End Show requires confirmation')}><CircleStop />End show</Button></div></div>
+      <div className="producer-grid"><section className="dashboard-card playback-card"><div className="card-label"><span><Headphones /> Playback lane</span><i>PLAYING</i></div><div className="current-track"><div className="track-art">HF</div><div><small>Current song</small><h2>Hard Fete</h2><p>Bunji Garlin</p></div><strong>02:14 <small>/ 03:28</small></strong></div><div className="play-progress"><span style={{width:'64%'}} /></div><div className="queued"><span>Queued by the crowd</span><strong>Famalay · Skinny Fabulous, Machel Montano & Bunji Garlin</strong></div></section>
+        <section className="dashboard-card voting-card"><div className="card-label"><span><Activity /> Voting lane</span><i>OPEN · 00:18</i></div><h2>Round 04 battle</h2>{songs.map(song=><div className="producer-vote" key={song.id}><span><b>{song.title}</b><small>{song.artist}</small></span><div><i style={{width:`${song.votes/31*100}%`,background:song.color}} /></div><strong>{song.votes}</strong></div>)}</section>
+        <section className="dashboard-card stats-card"><div className="card-label"><span><Users /> Room</span></div><div className="stat-row"><div><small>Players</small><strong>86</strong><span>+12 this round</span></div><div><small>Votes</small><strong>74</strong><span>86% turnout</span></div><div><small>Requests</small><strong>32</strong><span>18 unique</span></div></div></section>
+        <section className="dashboard-card leaderboard-card"><div className="card-label"><span><Trophy /> Top pullers</span><button>Show on stage</button></div>{leaders.map(p=><div key={p.rank}><b>0{p.rank}</b><span>{p.name}</span><strong>{p.score} pts</strong></div>)}</section>
+        <section className="dashboard-card show-health"><div className="card-label"><span><Activity /> Pilot health</span><i>HEALTHY</i></div>{[['Stage connection','Online'],['YouTube player','Ready'],['Voting latency','42 ms'],['Last state sync','Just now']].map(([a,b])=><div key={a}><span>{a}</span><strong>{b}</strong></div>)}<p><AlertTriangle /> {notice}</p></section>
+      </div>
+    </section></main>;
+}
