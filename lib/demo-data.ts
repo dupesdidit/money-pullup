@@ -7,9 +7,15 @@ export const songs = [
 ];
 
 export const leaders = [
-  { rank: 1, name: 'Soca Sorcerer', score: 29 },
-  { rank: 2, name: 'Dennery Dynamo', score: 26 },
-  { rank: 3, name: 'Rum Shop Rockstar', score: 23 },
+  { rank: 1, name: 'Soca Sorcerer', score: 29, demo: true },
+  { rank: 2, name: 'Dennery Dynamo', score: 26, demo: true },
+  { rank: 3, name: 'Rum Shop Rockstar', score: 23, demo: true },
+];
+
+export const demoPlayers = [
+  { name: 'Soca Sorcerer', initials: 'SS', color: '#ccff35' },
+  { name: 'Dennery Dynamo', initials: 'DD', color: '#ff7033' },
+  { name: 'Rum Shop Rockstar', initials: 'RR', color: '#a98fff' },
 ];
 
 export const catalog = [
