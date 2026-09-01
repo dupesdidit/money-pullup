@@ -1,7 +1,4 @@
-import Link from 'next/link';
 import { ArrowUpRight, Headphones, Radio, Smartphone, Users } from 'lucide-react';
-
-import { Button } from '@/components/ui/button';
 
 const surfaces = [
   { eyebrow: 'Join the crowd', title: 'Audience', copy: 'Pick a name, request tunes, and pull for what plays next.', href: '/join/motion-sounds-2026', icon: Smartphone, tone: 'lime' },
@@ -13,7 +10,7 @@ export default function Home() {
   return (
     <main className="launch-shell">
       <header className="site-header">
-        <Link href="/" className="wordmark" aria-label="Money Pullup home">MONEY <span>PULLUP!</span></Link>
+        <a href="/" className="wordmark" aria-label="Money Pullup home">MONEY <span>PULLUP!</span></a>
         <div className="event-pill"><span className="live-dot" /> Motion Sounds UK · Live demo</div>
       </header>
       <section className="launch-hero">
@@ -37,10 +34,10 @@ export default function Home() {
         <div className="section-heading"><p className="kicker">Pilot control room</p><h2 id="choose-view">Choose your view</h2></div>
         <div className="surface-cards">
           {surfaces.map(({ eyebrow, title, copy, href, icon: Icon, tone }) => (
-            <Link key={title} href={href} className={`surface-card tone-${tone}`}>
+            <a key={title} href={href} className={`surface-card tone-${tone}`}>
               <div className="surface-icon"><Icon /></div><p>{eyebrow}</p><h3>{title}</h3><span>{copy}</span>
-              <Button tabIndex={-1} className="surface-action" aria-hidden="true">Open view <ArrowUpRight /></Button>
-            </Link>
+              <span className="surface-action">Open view <ArrowUpRight /></span>
+            </a>
           ))}
         </div>
       </section>

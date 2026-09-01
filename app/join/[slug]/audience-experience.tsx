@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
 import { ArrowLeft, Check, Search, Sparkles, Trophy, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { catalog, leaders, songs } from '@/lib/demo-data';
@@ -18,7 +17,7 @@ export function AudienceExperience() {
 
   if (!joined) return (
     <main className="phone-shell join-screen">
-      <div className="mobile-top"><Link href="/" aria-label="Back"><ArrowLeft /></Link><span className="wordmark">MONEY <b>PULLUP!</b></span><span /></div>
+      <div className="mobile-top"><a href="/" aria-label="Back"><ArrowLeft /></a><span className="wordmark">MONEY <b>PULLUP!</b></span><span /></div>
       <section className="join-card">
         <div className="join-orbit"><span>MP!</span></div>
         <p className="kicker">Motion Sounds UK</p><h1>WELCOME<br />TO THE <em>FETE.</em></h1>
@@ -34,7 +33,7 @@ export function AudienceExperience() {
 
   return (
     <main className="phone-shell audience-screen">
-      <header className="audience-header"><Link href="/" className="wordmark">MONEY <b>PULLUP!</b></Link><div><span>{name}</span><strong>#12 · 18 pts</strong></div></header>
+      <header className="audience-header"><a href="/" className="wordmark">MONEY <b>PULLUP!</b></a><div><span>{name}</span><strong>#12 · 18 pts</strong></div></header>
       <section className="now-playing-strip"><div className="tiny-art">♫</div><div><small>Now playing</small><strong>Hard Fete · Bunji Garlin</strong></div><i>LIVE</i></section>
       <section className="mobile-round"><div className="round-line"><span>Round 04</span><strong>00:18</strong></div><h1>WHAT WE PULLING<br />UP <em>NEXT?</em></h1><p>One active pull. Change it anytime before the clock hits zero.</p>
         <div className="vote-list">{songs.map((song, index) => <button key={song.id} className={vote === song.id ? 'selected' : ''} onClick={() => setVote(song.id)}><span className="song-index">0{index + 1}</span><span className="song-copy"><b>{song.title}</b><small>{song.artist}</small></span><span className="vote-count">{song.votes + (vote === song.id ? 1 : 0)}</span>{vote === song.id && <Check className="vote-check" />}</button>)}</div>
