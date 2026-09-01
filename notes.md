@@ -18,7 +18,7 @@ Current branch: `main`
 
 Latest commit: `0b36836` — Fix launch navigation and game entry
 
-The interface and local interactions are functional. The shared real-time game authority, persistent live event state, YouTube integration, and producer authentication are not implemented yet. The current experience should be treated as an interactive product prototype, not a production-ready live-show system.
+The interface and local interactions are functional. The Main Stage now includes official YouTube IFrame playback for the demo track, with an explicit audio-enable control for browser autoplay rules. The shared real-time game authority, persistent live event state, playlist import, and producer authentication are not implemented yet. The current experience should be treated as an interactive product prototype, not a production-ready live-show system.
 
 ## Working routes
 
@@ -111,8 +111,8 @@ Refreshing the page resets audience and producer demo state. Different devices d
 - YouTube playlist import
 - YouTube Data API credentials and quota handling
 - Clean-song review and approval workflow
-- Official YouTube IFrame Player integration
-- `ENABLE SHOW AUDIO` initialization
+- Full playlist-backed YouTube IFrame playback (the Stage demo player is now wired for one seeded track)
+- `ENABLE SHOW AUDIO` initialization for the demo Stage player
 - Stage playback acknowledgement and position recovery
 - Unavailable, restricted, or embed-disabled video handling
 
