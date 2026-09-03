@@ -17,7 +17,8 @@ export function AudienceExperience() {
   const [round, setRound] = useState(4);
   const [phase, setPhase] = useState<'voting' | 'winner'>('voting');
   const [winner, setWinner] = useState<(typeof songs)[number] | null>(null);
-  const [nowPlaying, setNowPlaying] = useState({ title: 'Hard Fete', artist: 'Bunji Garlin' });
+  const nowPlaying = { title: 'Hard Fete', artist: 'Bunji Garlin' };
+  const [queue, setQueue] = useState<(typeof songs)[number][]>([]);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const voteRef = useRef(vote);
@@ -30,7 +31,7 @@ export function AudienceExperience() {
         const totals = songs.map(song => song.votes + (voteRef.current === song.id ? 1 : 0));
         const winningSong = songs[totals.indexOf(Math.max(...totals))];
         setWinner(winningSong);
-        setNowPlaying(winningSong);
+        setQueue(current => current.some(song => song.id === winningSong.id) ? current : [...current, winningSong]);
         setPhase('winner');
         return 7;
       }
@@ -62,10 +63,10 @@ export function AudienceExperience() {
   return (
     <main className="phone-shell audience-screen">
       <header className="audience-header"><a href="/" className="wordmark">MONEY <b>PULLUP!</b></a><div><span>{name}</span><strong>#12 · 18 pts</strong></div></header>
-      <section className="now-playing-strip"><div className="tiny-art">♫</div><div><small>Now playing</small><strong>{nowPlaying.title} · {nowPlaying.artist}</strong></div><i>LIVE</i></section>
+      <section className="now-playing-strip"><div className="tiny-art">♫</div><div><small>Now playing · Full track</small><strong>{nowPlaying.title} · {nowPlaying.artist}</strong>{queue.length > 0 && <small>Up next: {queue.map(song => song.title).join(' · ')}</small>}</div><i>LIVE</i></section>
       <section className="demo-lobby"><div><Bot /><span><strong>You + 3 demo players</strong><small>Your practice crowd is active</small></span></div><div className="demo-mini-stack">{demoPlayers.map(player => <i key={player.name} style={{ background: player.color }}>{player.initials}</i>)}</div></section>
-      <section className="mobile-round"><div className="round-line"><span>Round {String(round).padStart(2, '0')} · {phase === 'voting' ? 'Voting closes in' : 'Next round in'}</span><strong>00:{String(secondsLeft).padStart(2, '0')}</strong></div><h1>{phase === 'voting' ? <>WHAT WE PULLING<br />UP <em>NEXT?</em></> : <>THE CROWD<br /><em>HAS SPOKEN.</em></>}</h1><p>{phase === 'voting' ? 'One active pull. Change it anytime before the countdown reaches zero.' : 'The winning tune is loading on the main stage now.'}</p>
-        {phase === 'winner' && winner && <div className="mobile-winner" role="status" aria-live="assertive"><span>WINNING PULL</span><h2 style={{ color: winner.color }}>{winner.title}</h2><p>{winner.artist}</p><strong>NOW PLAYING</strong></div>}
+      <section className="mobile-round"><div className="round-line"><span>Round {String(round).padStart(2, '0')} · {phase === 'voting' ? 'Voting closes in' : 'Next round in'}</span><strong>00:{String(secondsLeft).padStart(2, '0')}</strong></div><h1>{phase === 'voting' ? <>WHAT WE PULLING<br />UP <em>NEXT?</em></> : <>THE CROWD<br /><em>HAS SPOKEN.</em></>}</h1><p>{phase === 'voting' ? 'One active pull. Every winning tune joins the crowd-built playlist.' : 'The current song keeps playing. This winner has been added to Up Next.'}</p>
+        {phase === 'winner' && winner && <div className="mobile-winner" role="status" aria-live="assertive"><span>WINNING PULL</span><h2 style={{ color: winner.color }}>{winner.title}</h2><p>{winner.artist}</p><strong>ADDED TO UP NEXT</strong></div>}
         <div className={`vote-list ${phase === 'winner' ? 'round-closed' : ''}`}>{songs.map((song, index) => <button key={song.id} disabled={phase === 'winner'} className={vote === song.id ? 'selected' : ''} onClick={() => setVote(song.id)}><span className="song-index">0{index + 1}</span><span className="song-copy"><b>{song.title}</b><small>{song.artist}</small></span><span className="vote-count">{song.votes + (vote === song.id ? 1 : 0)}</span>{vote === song.id && <Check className="vote-check" />}</button>)}</div>
         <div className="vote-confirmation">{vote ? <><Check /> Your pull is locked. You can still switch.</> : 'Pick the tune you want to hear next.'}</div>
       </section>
