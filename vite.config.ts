@@ -19,8 +19,11 @@ const localBindingConfig = {
     ? [
         {
           binding: d1,
-          database_name: 'site-creator-d1',
-          database_id: SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
+          // OpenAI Sites injects its own database; a direct Cloudflare deploy
+          // sets these two variables to the D1 database in your account.
+          database_name: process.env.CLOUDFLARE_D1_NAME ?? 'site-creator-d1',
+          database_id: process.env.CLOUDFLARE_D1_ID ?? SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
+          migrations_dir: 'drizzle',
         },
       ]
     : [],
