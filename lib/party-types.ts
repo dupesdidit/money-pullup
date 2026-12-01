@@ -1,6 +1,6 @@
-export type PartySong = { id: string; title: string; artist: string; youtubeId: string; votes?: number; boostPower?: number; displayOrder?: number; status?: string; playOrder?: number };
+export type PartySong = { id: string; title: string; artist: string; youtubeId: string; votes?: number; pickPower?: number; boostPower?: number; pull?: number; myPickRank?: number | null; displayOrder?: number; status?: string; playOrder?: number };
 export type PartyPlayer = { id: string; displayName: string; isDemo?: number | boolean; score: number; coinBalance: number };
-export type CatalogSong = { id: string; title: string; artist: string; requests: number; requestedByMe: boolean };
+export type CatalogSong = { id: string; title: string; artist: string; status: string; requests: number; picks: number; requestedByMe: boolean };
 export type PartyState = {
   event: { id: string; slug: string; name: string; kicker: string; status: string; autopilot: boolean };
   serverTime: number;
@@ -9,7 +9,8 @@ export type PartyState = {
   queue: PartySong[];
   players: PartyPlayer[];
   catalog: CatalogSong[];
-  totals: { realPlayers: number; votes: number; requests: number };
+  totals: { realPlayers: number; votes: number; pull: number; requests: number };
+  pullRules: { vote: number; picks: number[]; pickWinReward: number; winnerReward: number };
   lastWinner?: { roundNumber: number; resolvedAt: number; id: string; title: string; artist: string } | null;
-  me?: (PartyPlayer & { voteSongId: string | null }) | null;
+  me?: (PartyPlayer & { voteSongId: string | null; picks: string[] }) | null;
 };

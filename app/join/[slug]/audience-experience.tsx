@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Bot, Check, Coins, Rocket, Search, Sparkles, Trophy, Users } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Bot, Check, ChevronDown, ChevronUp, Coins, ListMusic, Lock, Plus, Rocket, Search, Sparkles, Trophy, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { clock, partyFetch, useParty } from '@/lib/party-client';
 
@@ -11,6 +11,12 @@ export function AudienceExperience({ slug, venueName }: { slug: string; venueNam
   const [token, setToken] = useState('');
   const [name, setName] = useState('');
   const [pendingVote, setPendingVote] = useState<string>();
+  const [sending, setSending] = useState<string>(); // the song whose vote is on its way
+  const [flash, setFlash] = useState(''); // short-lived reward bubble
+  const [draftPicks, setDraftPicks] = useState<string[]>(); // optimistic Next 3 while saving
+  const [personal, setPersonal] = useState(''); // what the last battle meant for you
+  const searchRef = useRef<HTMLInputElement>(null);
+  const lastRound = useRef<{ id: string; vote?: string; picks: string[] }>({ id: '', picks: [] });
   const [query, setQuery] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,8 +37,27 @@ export function AudienceExperience({ slug, venueName }: { slug: string; venueNam
     setToken(saved);
   }, [slug]);
 
-  // A new round clears the last pick.
-  useEffect(() => { setPendingVote(undefined); }, [state?.round.id]);
+  const picks = draftPicks ?? state?.me?.picks ?? [];
+
+  // When a battle closes, tell this player how their pull did, then clear the last vote.
+  useEffect(() => {
+    const roundId = state?.round.id ?? '';
+    const previous = lastRound.current;
+    if (previous.id && roundId !== previous.id && state?.lastWinner) {
+      const winner = state.lastWinner;
+      const lines: string[] = [];
+      if (previous.vote === winner.id) lines.push(`Your pull won! +${state.pullRules.winnerReward} pts & coins`);
+      else if (previous.vote) lines.push(`Your pull didn't make it this time. Go again!`);
+      if (previous.picks.includes(winner.id)) lines.push(`Called it! "${winner.title}" was in your Next 3: +${state.pullRules.pickWinReward}`);
+      setPersonal(lines.join(' · '));
+      buzz(previous.vote === winner.id || previous.picks.includes(winner.id) ? [40, 60, 40] : 20);
+    }
+    if (roundId !== previous.id) setPendingVote(undefined);
+    lastRound.current = { id: roundId, vote: roundId !== previous.id ? undefined : (state?.me?.voteSongId ?? undefined), picks: state?.me?.picks ?? [] };
+  }, [state?.round.id, state?.me?.voteSongId, state?.me?.picks, state?.lastWinner, state?.pullRules]);
+
+  useEffect(() => { if (!personal) return; const timer = window.setTimeout(() => setPersonal(''), 9000); return () => window.clearTimeout(timer); }, [personal]);
+  useEffect(() => { if (!flash) return; const timer = window.setTimeout(() => setFlash(''), 1800); return () => window.clearTimeout(timer); }, [flash]);
 
   const act = async (body: Record<string, unknown>) => {
     setNotice('');
@@ -45,38 +70,116 @@ export function AudienceExperience({ slug, venueName }: { slug: string; venueNam
   };
 
   const castVote = async (songId: string) => {
-    if (!state || ended) return;
+    if (!state || ended || paused || !state.round.id || songId === myVote) return;
+    const first = !myVote;
+    buzz(15);
     setPendingVote(songId);
+    setSending(songId);
     const next = await act({ action: 'vote', roundId: state.round.id, songId });
-    if (!next) setPendingVote(undefined);
+    setSending(undefined);
+    if (!next) { setPendingVote(undefined); return; }
+    buzz([30, 40, 30]);
+    setFlash(first ? '+1 pt · +1 coin' : 'Switched');
+  };
+
+  const savePicks = async (list: string[]) => {
+    setDraftPicks(list);
+    buzz(12);
+    const next = await act({ action: 'picks', songIds: list });
+    setDraftPicks(undefined);
+    if (next) setNotice('');
+  };
+  const addPick = (songId: string) => { if (picks.length < 3 && !picks.includes(songId)) { void savePicks([...picks, songId]); setQuery(''); } };
+  const removePick = (songId: string) => { void savePicks(picks.filter(id => id !== songId)); };
+  const movePick = (index: number, by: number) => {
+    const list = [...picks];
+    const target = index + by;
+    if (target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    void savePicks(list);
   };
 
   const boost = async () => {
     if (!state || !myVote) { setNotice('Pull a song before boosting it.'); return; }
     const next = await act({ action: 'boost', roundId: state.round.id, songId: myVote, amount: 5 });
-    if (next) setNotice('Small Pull added: +2 Pull Power.');
+    if (next) { setFlash('+6 pull'); buzz([20, 30, 20]); }
   };
 
-  const filtered = useMemo(() => (state?.catalog ?? []).filter(song => `${song.title} ${song.artist}`.toLowerCase().includes(query.toLowerCase())), [state?.catalog, query]);
+  const catalogById = useMemo(() => new Map((state?.catalog ?? []).map(song => [song.id, song])), [state?.catalog]);
+  const filtered = useMemo(() => {
+    const all = state?.catalog ?? [];
+    if (!query.trim()) return [...all].filter(song => song.picks > 0 && !picks.includes(song.id)).sort((a, b) => b.picks - a.picks).slice(0, 5);
+    return all.filter(song => `${song.title} ${song.artist}`.toLowerCase().includes(query.toLowerCase()));
+  }, [state?.catalog, query, picks]);
 
   if (!joined) return <main className="phone-shell join-screen"><div className="mobile-top"><a href="/" aria-label="Back"><ArrowLeft /></a><span className="wordmark">MONEY <b>PULLUP!</b></span><span /></div><section className="join-card"><div className="join-orbit"><span>MP!</span></div><p className="kicker">{venueName}</p><h1>WELCOME<br />TO THE <em>FETE.</em></h1><p>Scan, choose a crowd name and join instantly. Nothing to download.</p><label htmlFor="display-name">Your crowd name</label><input className="app-input" id="display-name" value={name} onChange={event => setName(event.target.value)} placeholder="Enter a name" maxLength={28} /><Button variant="secondary" className="name-button" onClick={() => setName(names[Math.floor(Math.random() * names.length)])}><Sparkles /> Give me a name</Button><Button className="join-button" disabled={!name.trim() || !token || busy || ended} onClick={() => act({ action: 'join', name })}>{ended ? 'This show has ended' : 'Join the pullup'}</Button>{(notice || party.offline) && <small>{notice || 'Connecting to the party…'}</small>}<small>No account. No download. Just vibes.</small></section></main>;
 
   const current = party.playing;
   const between = Boolean(state && !state.round.id && !ended);
+  const open = Boolean(state?.round.id) && !ended && !paused;
   const roundLabel = ended ? 'Show ended' : between ? 'Next battle opens after this song' : paused ? 'Paused by the host' : `Round ${String(state?.round.number ?? 1).padStart(2, '0')} · Voting closes in`;
+  const battle = state?.songs ?? [];
+  const totalPull = Math.max(1, state?.totals.pull ?? 0);
+  const leader = battle[0];
+  const mineIndex = battle.findIndex(song => song.id === myVote);
+  const mine = mineIndex >= 0 ? battle[mineIndex] : undefined;
+  const gap = mine && leader ? Number(leader.pull ?? 0) - Number(mine.pull ?? 0) : 0;
+  const rules = state?.pullRules;
+  const urgent = open && party.secondsLeft <= 10;
+  const clearLeader = leader && Number(leader.pull ?? 0) > Number(battle[1]?.pull ?? 0) ? leader.id : undefined;
+
+  const standing = !mine ? '' : mine.id === clearLeader
+    ? `Leading by ${Number(mine.pull ?? 0) - Number(battle[1]?.pull ?? 0)} pull. Hold it down!`
+    : gap === 0 ? 'Tied for the lead. One more pull settles it!'
+    : `#${mineIndex + 1} of ${battle.length} · ${gap} pull behind "${leader?.title}". Get your friends to pull!`;
 
   return <main className="phone-shell audience-screen">
     <header className="audience-header"><a href="/" className="wordmark">MONEY <b>PULLUP!</b></a><div><span>{state?.me?.displayName}</span><strong>{state?.me?.score ?? 0} pts · {state?.me?.coinBalance ?? 0} coins</strong></div></header>
     <section className="now-playing-strip"><div className="tiny-art">♫</div><div><small>Now playing</small><strong>{current ? `${current.title} · ${current.artist}` : 'Waiting for the first winner…'}</strong>{party.upNext.length > 0 && <small>Up next: {party.upNext.map(song => song.title).join(' · ')}</small>}</div><i>{party.offline ? 'RECONNECTING' : ended ? 'ENDED' : 'LIVE'}</i></section>
     <section className="demo-lobby"><div><Bot /><span><strong>{state?.players.length ?? 0} players in the party</strong><small>{(state?.totals.realPlayers ?? 0) < 4 ? 'Demo players fill empty seats until friends join' : 'Everyone here is real'}</small></span></div><div className="coin-wallet"><Coins /> {state?.me?.coinBalance ?? 0}</div></section>
-    <section className="mobile-round"><div className="round-line"><span>{roundLabel}</span><strong>{ended || paused || between ? '--:--' : clock(party.secondsLeft)}</strong></div><h1>WHAT WE PULLING<br />UP <em>NEXT?</em></h1><p>{ended ? 'Thanks for pulling! The host has ended the show.' : 'Vote while the current song keeps playing. Winning tunes join Up Next.'}</p>
-      {party.winnerVisible && state?.lastWinner && <div className="mobile-winner" role="status" aria-live="assertive"><span>WINNING PULL</span><h2>{state.lastWinner.title}</h2><p>{state.lastWinner.artist}</p><strong>ADDED TO UP NEXT</strong></div>}
-      <div className="vote-list">{state?.songs.map((song, index) => <button key={song.id} disabled={ended} className={myVote === song.id ? 'selected' : ''} onClick={() => castVote(song.id)}><span className="song-index">0{index + 1}</span><span className="song-copy"><b>{song.title}</b><small>{song.artist}{Number(song.boostPower) > 0 ? ` · ${song.boostPower} Pull Power` : ''}</small></span><span className="vote-count">{Number(song.votes ?? 0) + Number(song.boostPower ?? 0)}</span>{myVote === song.id && <Check className="vote-check" />}</button>)}</div>
-      <div className="boost-bar"><div><Coins /><span><strong>{state?.me?.coinBalance ?? 0} coins</strong><small>Spend 5 to give your song +2 Pull Power</small></span></div><Button disabled={!myVote || busy || ended || Number(state?.me?.coinBalance ?? 0) < 5} onClick={boost}><Rocket /> Small Pull</Button></div>
-      <div className="vote-confirmation" role="status">{notice || (party.offline ? 'Connection lost — retrying…' : myVote ? 'Your pull is locked. You can still switch.' : 'Pick the tune you want to hear next.')}</div>
+    <section className="mobile-round" id="battle"><div className={`round-line${urgent ? ' urgent' : ''}`}><span>{roundLabel}</span><strong>{ended || paused || between ? '--:--' : clock(party.secondsLeft)}</strong></div>
+      {open && <div className="round-progress"><i style={{ width: `${Math.min(100, (party.secondsLeft / Math.max(1, state?.round.voteSeconds ?? 30)) * 100)}%` }} /></div>}
+      <h1>WHAT WE PULLING<br />UP <em>NEXT?</em></h1><p>{ended ? 'Thanks for pulling! The host has ended the show.' : `Tap a tune to pull for it (worth ${rules?.vote ?? 3} pull). When the clock hits zero, the song with the most pull joins Up Next.`}</p>
+      {party.winnerVisible && state?.lastWinner && <div className="mobile-winner" role="status" aria-live="assertive"><span>WINNING PULL</span><h2>{state.lastWinner.title}</h2><p>{state.lastWinner.artist}</p><strong>ADDED TO UP NEXT</strong>{personal && <em className="personal-result">{personal}</em>}</div>}
+      {!party.winnerVisible && personal && <div className="personal-banner" role="status">{personal}</div>}
+      <div className={`vote-list${open ? '' : ' round-closed'}`}>{battle.map((song, index) => {
+        const share = Math.round((Number(song.pull ?? 0) / totalPull) * 100);
+        const selected = myVote === song.id;
+        return <button key={song.id} disabled={!open} aria-pressed={selected} className={`${selected ? 'selected' : ''}${sending === song.id ? ' sending' : ''}${song.id === clearLeader ? ' leading' : ''}`} onClick={() => castVote(song.id)}>
+          <span className="share-bar" style={{ width: `${share}%` }} />
+          <span className="song-index">{song.id === clearLeader ? '👑' : `0${index + 1}`}</span>
+          <span className="song-copy"><b>{song.title}</b><small>{song.artist}</small><span className="song-tags">{selected && <em className="tag-you"><Check /> Your pull</em>}{song.myPickRank && <em className="tag-pick">Your pick #{song.myPickRank}</em>}{Number(song.pickPower) > 0 && <em>+{song.pickPower} from picks</em>}{Number(song.boostPower) > 0 && <em>+{song.boostPower} boost</em>}</span></span>
+          <span className="vote-count"><b>{Number(song.pull ?? 0)}</b><small>{share}%</small></span>
+        </button>;
+      })}</div>
+      {flash && <div className="reward-flash" aria-hidden>{flash}</div>}
+      {mine && open ? <div className="locked-card" role="status" aria-live="polite"><Lock /><span><strong>Locked in: {mine.title}</strong><small>{standing}</small><small>You can still switch until the clock runs out.</small></span></div>
+        : <div className="vote-confirmation" role="status">{notice || (party.offline ? 'Connection lost. Retrying…' : open ? '👆 Tap a song to pull for it' : between ? 'Hang tight. A new battle starts when this song ends.' : '')}</div>}
+      {mine && notice && <div className="vote-confirmation" role="alert">{notice}</div>}
+      <div className="boost-bar"><div><Coins /><span><strong>{state?.me?.coinBalance ?? 0} coins</strong><small>{myVote ? `Spend 5 to give "${mine?.title ?? 'your song'}" +6 pull` : 'Pull a song first, then boost it'}</small></span></div><Button disabled={!myVote || busy || !open || Number(state?.me?.coinBalance ?? 0) < 5} onClick={boost}><Rocket /> Boost +6</Button></div>
     </section>
-    <section className="request-panel"><div className="panel-title"><div><p className="kicker">Crowd request pool</p><h2>Call a tune</h2></div><Search /></div><input className="app-input" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search tonight's songs or artists" aria-label="Search tonight's songs or artists" />{query && <div className="search-results">{filtered.length ? filtered.map(song => <button key={song.id} disabled={song.requestedByMe || busy || ended} onClick={() => act({ action: 'request', songId: song.id })}><span><b>{song.title}</b><small>{song.artist}{song.requests ? ` · ${song.requests} request${song.requests === 1 ? '' : 's'}` : ''}</small></span><strong>{song.requestedByMe ? 'Requested' : '+ Request'}</strong></button>) : <p className="search-empty">Not on tonight&rsquo;s list.</p>}</div>}</section>
-    <section className="mobile-leaders"><div className="panel-title"><div><p className="kicker">Top pullers</p><h2>Leaderboard</h2></div><Trophy /></div>{state?.players.map((person, index) => <div key={person.id}><b>{String(index + 1).padStart(2, '0')}</b><span>{person.displayName} {person.isDemo ? <small className="demo-badge">DEMO</small> : null}</span><strong>{person.score} pts</strong></div>)}</section>
-    <nav className="mobile-nav"><span><Users />Battle</span><span><Search />Request</span><span><Trophy />Top pullers</span></nav>
+    <section className="next3-panel" id="next3"><div className="panel-title"><div><p className="kicker">Shape the night</p><h2>My Next 3</h2></div><ListMusic /></div>
+      <p className="next3-help">Pick the 3 songs you want to hear next. Whenever one shows up in a battle it gets extra pull: <b>#1 +{rules?.picks[0] ?? 3}</b>, <b>#2 +{rules?.picks[1] ?? 2}</b>, <b>#3 +{rules?.picks[2] ?? 1}</b>. Your picks also get into battles sooner. If one wins, you get +{rules?.pickWinReward ?? 2} pts and the slot opens up.</p>
+      <ol className="next3-slots">{[0, 1, 2].map(index => {
+        const song = picks[index] ? catalogById.get(picks[index]) : undefined;
+        const inBattle = song && battle.some(item => item.id === song.id);
+        return song ? <li key={song.id} className="filled"><span className="slot-rank">#{index + 1}<small>+{rules?.picks[index] ?? 3 - index}</small></span><span className="slot-copy"><b>{song.title}</b><small>{song.artist}{inBattle ? ' · In this battle now!' : ''}</small></span><span className="slot-actions"><button aria-label={`Move ${song.title} up`} disabled={index === 0 || busy} onClick={() => movePick(index, -1)}><ChevronUp /></button><button aria-label={`Move ${song.title} down`} disabled={index === picks.length - 1 || busy} onClick={() => movePick(index, 1)}><ChevronDown /></button><button aria-label={`Remove ${song.title}`} disabled={busy} onClick={() => removePick(song.id)}><X /></button></span></li>
+          : <li key={`empty-${index}`} className="empty"><button onClick={() => searchRef.current?.focus()} disabled={ended}><span className="slot-rank">#{index + 1}</span><span className="slot-copy"><b>Add a song</b><small>Search tonight&rsquo;s list below</small></span><Plus /></button></li>;
+      })}</ol>
+      <div className="search-wrap"><Search /><input ref={searchRef} className="app-input" value={query} onChange={event => setQuery(event.target.value)} placeholder={picks.length >= 3 ? 'Your 3 are set. Remove one to swap' : 'Search songs or artists'} aria-label="Search tonight's songs or artists" /></div>
+      {filtered.length > 0 && <div className="search-results">{!query.trim() && <p className="results-label">Crowd favourites right now</p>}{filtered.map(song => {
+        const chosen = picks.includes(song.id);
+        const comingUp = song.status === 'PLAYING' || song.status === 'QUEUED';
+        const label = chosen ? 'In your 3' : comingUp ? (song.status === 'PLAYING' ? 'Playing now' : 'Coming up') : picks.length >= 3 ? 'Full' : '+ Add';
+        return <button key={song.id} disabled={chosen || comingUp || picks.length >= 3 || busy || ended} onClick={() => addPick(song.id)}><span><b>{song.title}</b><small>{song.artist}{song.picks ? ` · ${song.picks} ${song.picks === 1 ? 'person has' : 'people have'} it in their 3` : ''}</small></span><strong>{label}</strong></button>;
+      })}</div>}
+      {query.trim() && !filtered.length && <p className="search-empty">Not on tonight&rsquo;s list.</p>}
+    </section>
+    <section className="mobile-leaders" id="leaders"><div className="panel-title"><div><p className="kicker">Top pullers</p><h2>Leaderboard</h2></div><Trophy /></div>{state?.players.map((person, index) => <div key={person.id} className={person.id === state?.me?.id ? 'me' : ''}><b>{String(index + 1).padStart(2, '0')}</b><span>{person.displayName} {person.isDemo ? <small className="demo-badge">DEMO</small> : null}{person.id === state?.me?.id ? <small className="demo-badge you">YOU</small> : null}</span><strong>{person.score} pts</strong></div>)}</section>
+    <nav className="mobile-nav"><a href="#battle"><Users />Battle</a><a href="#next3"><ListMusic />My Next 3{picks.length ? ` (${picks.length})` : ''}</a><a href="#leaders"><Trophy />Top pullers</a></nav>
   </main>;
+}
+
+function buzz(pattern: number | number[]) {
+  try { navigator.vibrate?.(pattern); } catch { /* not supported */ }
 }
