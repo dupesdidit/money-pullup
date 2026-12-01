@@ -56,7 +56,14 @@ async function ensureEvent(venue: Venue) {
   const eventId = eventIdFor(venue);
   const now = Date.now();
   const songs = playableSongs(venue);
-  const exists = await database.prepare(`SELECT (SELECT COUNT(*) FROM events WHERE id=?) AS event, (SELECT COUNT(*) FROM event_songs WHERE event_id=?) AS songs`).bind(eventId, eventId).first<{ event: number; songs: number }>();
+  const exists = await database.prepare(`SELECT (SELECT COUNT(*) FROM events WHERE id=?1) AS event, (SELECT COUNT(*) FROM event_songs WHERE event_id=?1) AS songs, (SELECT vote_duration_seconds FROM events WHERE id=?1) AS voteSeconds`).bind(eventId).first<{ event: number; songs: number; voteSeconds: number | null }>();
+  // Keep a running show's vote timer in step with the venue settings.
+  if (exists?.event && Number(exists.voteSeconds) !== venue.voteSeconds) {
+    await database.batch([
+      database.prepare(`UPDATE events SET vote_duration_seconds=? WHERE id=?`).bind(venue.voteSeconds, eventId),
+      database.prepare(`UPDATE voting_rounds SET voting_ends_at=MIN(voting_ends_at, ?) WHERE event_id=? AND status='VOTING_OPEN'`).bind(Date.now() + venue.voteSeconds * 1000, eventId),
+    ]);
+  }
   if (exists?.event && Number(exists.songs) >= songs.length) return eventId;
 
   const statements: D1PreparedStatement[] = [
