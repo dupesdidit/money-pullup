@@ -1,3 +1,4 @@
+import { TvRedirect } from './tv-redirect';
 import { ArrowUpRight, Headphones, Radio, Smartphone, Users } from 'lucide-react';
 
 const surfaces = [
@@ -9,6 +10,8 @@ const surfaces = [
 export default function Home() {
   return (
     <main className="launch-shell">
+      <TvRedirect />
+      <a href="/tv" className="tv-entry">📺 On a TV? Press OK here to set up the show</a>
       <header className="site-header">
         <a href="/" className="wordmark" aria-label="Money Pullup home">MONEY <span>PULLUP!</span></a>
         <div className="event-pill"><span className="live-dot" /> Motion Sounds UK · Live demo</div>

@@ -101,7 +101,7 @@ export function TvSetup() {
         <h1>Your TV code</h1>
         <div className="tv-code" aria-label={`TV code ${code.split('').join(' ')}`}>{code ? code.split('').map((letter, index) => <span key={index}>{letter}</span>) : <span className="tv-code-loading">····</span>}</div>
         <ol className="tv-steps">
-          <li><b>1</b><span>On the <b>producer’s phone</b>, scan the QR code.<br /><small>Or open <b>{origin.replace(/^https?:\/\//, '')}/pair</b> and type the code.</small></span></li>
+          <li><b>1</b><span>On the <b>producer’s phone</b>, scan the QR code.<br /><small>Or open <b>{origin.replace(/^https?:\/\//, '')}/pair</b>. On the same Wi-Fi, this TV shows up by itself.</small></span></li>
           <li><b>2</b><span>Pick the venue. Tap <b>Connect TV</b>.</span></li>
           <li><b>3</b><span>This TV starts the show by itself. You only do this once.</span></li>
         </ol>
