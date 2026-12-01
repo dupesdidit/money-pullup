@@ -12,7 +12,11 @@ type Row = Record<string, unknown>;
 
 const DEMO_FILL_TARGET = 4; // demo players fill the room up to this many people
 const ACTIVE_WINDOW_MS = 120_000; // a player counts as "in the room" if seen this recently
-const MAX_CANDIDATES = 5;
+const MAX_CANDIDATES = 8; // songs in every battle
+const MAX_QUEUE = 3; // Up Next holds the 3 strongest winners; a new winner must beat the weakest
+const DEFAULT_SONG_SECONDS = 210; // used until the Main Stage tells us a song's real length
+const STAGE_ALIVE_MS = 30_000; // a Main Stage that checked in this recently controls when songs end
+const END_GRACE_MS = 8_000;
 const WINNER_REWARD = 3; // points + coins for everyone who pulled for the winner
 const PICK_WIN_REWARD = 2; // points + coins when a song you put in your Next 3 wins a battle
 const MAX_PICKS = 3;
@@ -20,7 +24,7 @@ const MAX_PICKS = 3;
 // add 3/2/1 wherever those songs show up, and coin boosts add their power.
 const VOTE_PULL = 3;
 const BOOSTS: Record<number, number> = { 5: 6, 15: 21, 30: 45, 50: 90 }; // coins spent -> pull power
-const DEMAND_SLOTS = 3; // up to this many battle spots go to the most-picked/requested songs
+const DEMAND_SLOTS = 4; // up to this many battle spots go to the most-picked/requested songs
 
 /** SQL for a song's pick power: picks from players in the room, #1 = 3, #2 = 2, #3 = 1. Binds ?1 = event id, ?2 = active-since. */
 const PICK_POWER = (songColumn: string) => `(SELECT COALESCE(SUM(${MAX_PICKS + 1} - pp.rank),0) FROM player_picks pp JOIN players p ON p.id=pp.player_id WHERE pp.event_id=?1 AND pp.song_id=${songColumn} AND p.is_demo=0 AND p.last_seen_at>?2)`;
@@ -101,7 +105,7 @@ async function pickCandidates(eventId: string) {
   const ids = wanted.results.map(row => row.id);
   const fresh = await database.prepare(`SELECT song_id AS id FROM event_songs WHERE event_id=? AND status='ELIGIBLE' ORDER BY RANDOM() LIMIT ?`).bind(eventId, MAX_CANDIDATES + DEMAND_SLOTS).all<{ id: string }>();
   for (const row of fresh.results) if (ids.length < MAX_CANDIDATES && !ids.includes(row.id)) ids.push(row.id);
-  if (ids.length < 2) {
+  if (ids.length < MAX_CANDIDATES) {
     const replays = await database.prepare(`SELECT song_id AS id FROM event_songs WHERE event_id=? AND status IN ('PLAYED','SKIPPED') ORDER BY COALESCE(played_at,0) ASC LIMIT ?`).bind(eventId, MAX_CANDIDATES - ids.length).all<{ id: string }>();
     ids.push(...replays.results.map(row => row.id));
   }
@@ -137,9 +141,26 @@ const compactPicks = (eventId: string) => db().prepare(`UPDATE player_picks SET 
 
 /** If nothing is playing, start the next queued winner. */
 async function promoteNext(eventId: string) {
-  await db().prepare(`UPDATE event_songs SET status='PLAYING'
-    WHERE event_id=?1 AND song_id=(SELECT song_id FROM event_songs WHERE event_id=?1 AND status='QUEUED' ORDER BY play_order LIMIT 1)
-      AND NOT EXISTS (SELECT 1 FROM event_songs WHERE event_id=?1 AND status='PLAYING')`).bind(eventId).run();
+  await db().prepare(`UPDATE event_songs SET status='PLAYING', started_at=?2, queue_pull=0
+    WHERE event_id=?1 AND song_id=(SELECT song_id FROM event_songs WHERE event_id=?1 AND status='QUEUED' ORDER BY queue_pull DESC, play_order LIMIT 1)
+      AND NOT EXISTS (SELECT 1 FROM event_songs WHERE event_id=?1 AND status='PLAYING')`).bind(eventId, Date.now()).run();
+}
+
+/** Up Next keeps only its strongest songs; anything beyond MAX_QUEUE goes back into the pool to be voted on again. */
+const trimQueue = (eventId: string) => db().prepare(`UPDATE event_songs SET status='ELIGIBLE', queue_pull=0, play_order=NULL
+  WHERE event_id=?1 AND status='QUEUED' AND song_id NOT IN (SELECT song_id FROM event_songs WHERE event_id=?1 AND status='QUEUED' ORDER BY queue_pull DESC, play_order LIMIT ?2)`).bind(eventId, MAX_QUEUE);
+
+/** Auto mode: with no Main Stage checking in, the server lets each song play its full length, then moves on. */
+async function autoFinish(eventId: string) {
+  const row = await db().prepare(`SELECT es.song_id AS id, es.started_at AS startedAt, s.duration_seconds AS duration, e.stage_seen_at AS stageSeen, e.status, e.autopilot_enabled AS autopilot
+    FROM event_songs es JOIN songs s ON s.id=es.song_id JOIN events e ON e.id=es.event_id WHERE es.event_id=? AND es.status='PLAYING'`).bind(eventId).first<{ id: string; startedAt: number | null; duration: number | null; stageSeen: number | null; status: string; autopilot: number }>();
+  if (!row) return;
+  const now = Date.now();
+  if (!row.startedAt) { await db().prepare(`UPDATE event_songs SET started_at=? WHERE event_id=? AND song_id=?`).bind(now, eventId, row.id).run(); return; }
+  if (row.status === 'ENDED' || !row.autopilot) return;
+  const stageAlive = row.stageSeen && now - Number(row.stageSeen) < STAGE_ALIVE_MS;
+  if (stageAlive) return; // the Main Stage plays the whole song and tells us when it ends
+  if (now > Number(row.startedAt) + Number(row.duration || DEFAULT_SONG_SECONDS) * 1000 + END_GRACE_MS) await finishSong(eventId, row.id, 'PLAYED');
 }
 
 /** Close the open round once its deadline passes, queue the winner, reward its pullers and open the next round. */
@@ -149,6 +170,7 @@ async function advance(eventId: string) {
   let round = await openRound(eventId);
   if (event.status === 'ENDED') return round;
   if (!round) {
+    await trimQueue(eventId).run(); // a stuffed Up Next leaves nothing to vote on; free the extra songs
     const last = await database.prepare(`SELECT COALESCE(MAX(round_number),0) AS n FROM voting_rounds WHERE event_id=?`).bind(eventId).first<{ n: number }>();
     await createRound(eventId, Number(last?.n ?? 0) + 1, event.voteSeconds);
     return openRound(eventId);
@@ -166,8 +188,10 @@ async function advance(eventId: string) {
   const claim = await database.prepare(`UPDATE voting_rounds SET status='COMPLETE', winning_song_id=?, resolved_at=? WHERE id=? AND status='VOTING_OPEN'`).bind(winner, now, round.id).run();
   if (!claim.meta.changes) return openRound(eventId);
 
+  const winnerPull = Number(results[0].votes) * VOTE_PULL + Number(results[0].pickPower) + Number(results[0].boostPower);
   await database.batch([
-    database.prepare(`UPDATE event_songs SET status='QUEUED', play_order=(SELECT COALESCE(MAX(play_order),0)+1 FROM event_songs WHERE event_id=?1) WHERE event_id=?1 AND song_id=?2 AND status IN ('ELIGIBLE','PLAYED','SKIPPED')`).bind(eventId, winner),
+    database.prepare(`UPDATE event_songs SET status='QUEUED', queue_pull=?3, play_order=(SELECT COALESCE(MAX(play_order),0)+1 FROM event_songs WHERE event_id=?1) WHERE event_id=?1 AND song_id=?2 AND status IN ('ELIGIBLE','PLAYED','SKIPPED')`).bind(eventId, winner, winnerPull),
+    trimQueue(eventId),
     database.prepare(`UPDATE players SET score=score+?3, coin_balance=coin_balance+?3 WHERE is_demo=0 AND id IN (SELECT player_id FROM votes WHERE round_id=?1 AND song_id=?2)`).bind(round.id, winner, WINNER_REWARD),
     database.prepare(`INSERT INTO coin_transactions (id,event_id,player_id,round_id,type,amount,balance_after,metadata,created_at)
       SELECT lower(hex(randomblob(16))), ?1, p.id, ?2, 'WINNER_REWARD', ?4, p.coin_balance, ?5, ?6
@@ -189,7 +213,7 @@ async function advance(eventId: string) {
 /** The current song finished (or was skipped): mark it and keep the music going. */
 async function finishSong(eventId: string, songId: string, outcome: 'PLAYED' | 'SKIPPED', reason?: string) {
   const database = db();
-  const done = await database.prepare(`UPDATE event_songs SET status=?, played_at=?, skip_reason=? WHERE event_id=? AND song_id=? AND status='PLAYING'`).bind(outcome, Date.now(), reason ?? null, eventId, songId).run();
+  const done = await database.prepare(`UPDATE event_songs SET status=?, played_at=?, skip_reason=?, started_at=NULL WHERE event_id=? AND song_id=? AND status='PLAYING'`).bind(outcome, Date.now(), reason ?? null, eventId, songId).run();
   if (!done.meta.changes) return; // already handled by another request
   const queued = await database.prepare(`SELECT COUNT(*) AS n FROM event_songs WHERE event_id=? AND status='QUEUED'`).bind(eventId).first<{ n: number }>();
   if (!Number(queued?.n)) {
@@ -225,6 +249,7 @@ async function playerFor(eventId: string, token: string | null) {
 async function getState(venue: Venue, token: string | null): Promise<PartyState> {
   const database = db();
   const eventId = await ensureEvent(venue);
+  await autoFinish(eventId);
   const round = await advance(eventId);
   await promoteNext(eventId);
   const event = await eventRow(eventId);
@@ -237,7 +262,7 @@ async function getState(venue: Venue, token: string | null): Promise<PartyState>
 
   const [songs, queue, players, catalog, lastWinner, myVote, requests, myPicks] = await Promise.all([
     round ? tally(eventId, round.id) : Promise.resolve({ results: [] }),
-    database.prepare(`SELECT s.id, s.title, s.artist, s.youtube_video_id AS youtubeId, es.status, es.play_order AS playOrder FROM event_songs es JOIN songs s ON s.id=es.song_id WHERE es.event_id=? AND es.status IN ('PLAYING','QUEUED') ORDER BY CASE es.status WHEN 'PLAYING' THEN 0 ELSE 1 END, es.play_order`).bind(eventId).all(),
+    database.prepare(`SELECT s.id, s.title, s.artist, s.youtube_video_id AS youtubeId, es.status, es.play_order AS playOrder, es.queue_pull AS queuePull, es.started_at AS startedAt, COALESCE(s.duration_seconds, ?2) AS durationSeconds FROM event_songs es JOIN songs s ON s.id=es.song_id WHERE es.event_id=?1 AND es.status IN ('PLAYING','QUEUED') ORDER BY CASE es.status WHEN 'PLAYING' THEN 0 ELSE 1 END, es.queue_pull DESC, es.play_order`).bind(eventId, DEFAULT_SONG_SECONDS).all(),
     database.prepare(`SELECT id, display_name AS displayName, is_demo AS isDemo, score, coin_balance AS coinBalance FROM players
       WHERE event_id=?1 AND ((is_demo=0 AND last_seen_at>?2) OR id IN (SELECT id FROM players WHERE event_id=?1 AND is_demo=1 ORDER BY id LIMIT ?3))
       ORDER BY score DESC, joined_at LIMIT 20`).bind(eventId, Date.now() - ACTIVE_WINDOW_MS, activeDemos).all(),
@@ -245,7 +270,7 @@ async function getState(venue: Venue, token: string | null): Promise<PartyState>
         (SELECT COUNT(*) FROM player_picks pp WHERE pp.event_id=es.event_id AND pp.song_id=s.id) AS picks,
         EXISTS (SELECT 1 FROM song_requests r WHERE r.event_id=es.event_id AND r.song_id=s.id AND r.player_id=?2) AS requestedByMe
       FROM event_songs es JOIN songs s ON s.id=es.song_id WHERE es.event_id=?1 AND es.status!='UNAVAILABLE' ORDER BY s.title`).bind(eventId, me?.id ?? '').all<Row>(),
-    database.prepare(`SELECT vr.round_number AS roundNumber, vr.resolved_at AS resolvedAt, s.id, s.title, s.artist FROM voting_rounds vr JOIN songs s ON s.id=vr.winning_song_id WHERE vr.event_id=? AND vr.status='COMPLETE' ORDER BY vr.round_number DESC LIMIT 1`).bind(eventId).first(),
+    database.prepare(`SELECT vr.round_number AS roundNumber, vr.resolved_at AS resolvedAt, s.id, s.title, s.artist, (SELECT es.status IN ('QUEUED','PLAYING') FROM event_songs es WHERE es.event_id=vr.event_id AND es.song_id=s.id) AS madeQueue FROM voting_rounds vr JOIN songs s ON s.id=vr.winning_song_id WHERE vr.event_id=? AND vr.status='COMPLETE' ORDER BY vr.round_number DESC LIMIT 1`).bind(eventId).first(),
     me && round ? database.prepare(`SELECT song_id AS songId FROM votes WHERE round_id=? AND player_id=?`).bind(round.id, me.id).first<{ songId: string }>() : Promise.resolve(null),
     database.prepare(`SELECT COUNT(*) AS n FROM song_requests WHERE event_id=?`).bind(eventId).first<{ n: number }>(),
     me ? database.prepare(`SELECT song_id AS id FROM player_picks WHERE event_id=? AND player_id=? ORDER BY rank`).bind(eventId, me.id).all<{ id: string }>() : Promise.resolve({ results: [] as { id: string }[] }),
@@ -263,6 +288,7 @@ async function getState(venue: Venue, token: string | null): Promise<PartyState>
     round: { id: round?.id ?? '', number: Number(round?.number ?? 0), votingEndsAt: Number(round?.endsAt ?? 0), voteSeconds: event.voteSeconds },
     songs: roundSongs,
     queue: queue.results as PartyState['queue'],
+    queueRules: { size: MAX_QUEUE, cutoff: (() => { const queued = (queue.results as Row[]).filter(row => row.status === 'QUEUED'); return queued.length >= MAX_QUEUE ? Math.min(...queued.map(row => Number(row.queuePull ?? 0))) : 0; })() },
     players: players.results as PartyState['players'],
     catalog: catalog.results.map(row => ({ id: String(row.id), title: String(row.title), artist: String(row.artist), status: String(row.status), requests: Number(row.requests), picks: Number(row.picks), requestedByMe: Boolean(row.requestedByMe) })),
     totals: { realPlayers, votes: roundSongs.reduce((sum, song) => sum + Number(song.votes ?? 0), 0), pull: roundSongs.reduce((sum, song) => sum + Number(song.pull ?? 0), 0), requests: Number(requests?.n ?? 0) },
@@ -384,6 +410,13 @@ async function producerAction(eventId: string, body: Body) {
   switch (body.action) {
     case 'check-key':
       return;
+    case 'stage-progress': { // the Main Stage checks in while it plays and tells us the song's real length
+      const duration = Math.round(Number(body.amount));
+      const statements = [database.prepare(`UPDATE events SET stage_seen_at=? WHERE id=?`).bind(Date.now(), eventId)];
+      if (body.songId && duration > 20 && duration < 1200) statements.push(database.prepare(`UPDATE songs SET duration_seconds=? WHERE id=?`).bind(duration, body.songId));
+      await database.batch(statements);
+      return;
+    }
     case 'song-ended': // reported by the Main Stage's player
       if (body.songId && playing?.id === body.songId) await finishSong(eventId, body.songId, 'PLAYED');
       return;
@@ -434,7 +467,7 @@ async function producerAction(eventId: string, body: Body) {
   }
 }
 
-const PRODUCER_ACTIONS = new Set(['check-key', 'song-ended', 'song-error', 'skip', 'pause', 'resume', 'end', 'reopen']);
+const PRODUCER_ACTIONS = new Set(['check-key', 'stage-progress', 'song-ended', 'song-error', 'skip', 'pause', 'resume', 'end', 'reopen']);
 
 function failure(error: unknown) {
   if (error instanceof HttpError) return Response.json({ error: error.message }, { status: error.status, headers: { 'Cache-Control': 'no-store' } });

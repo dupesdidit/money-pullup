@@ -148,13 +148,20 @@ export function AudienceExperience({ slug, venueName }: { slug: string; venueNam
   const clearLeader = leader && Number(leader.pull ?? 0) > Number(battle[1]?.pull ?? 0) ? leader.id : undefined;
 
   const coins = Number(state?.me?.coinBalance ?? 0);
+  const queueSize = state?.queueRules.size ?? 3;
+  const cutoff = state?.queueRules.cutoff ?? 0;
+  const queueFull = cutoff > 0 || party.upNext.length >= queueSize;
+  const songLength = Number(current?.durationSeconds ?? 210);
+  const songElapsed = current?.startedAt ? Math.min(songLength, Math.max(0, Math.floor((party.now - Number(current.startedAt)) / 1000))) : 0;
+  const songProgress = songLength ? songElapsed / songLength : 0;
+  const winnerMadeIt = state?.lastWinner ? state.lastWinner.madeQueue !== 0 && state.lastWinner.madeQueue !== false : true;
   const behind = Boolean(mine) && gap > 0;
   const coach: { emoji: string; text: string; go?: { label: string; to: string } } =
     party.offline ? { emoji: '📶', text: 'Hold on, we are reconnecting…' }
     : ended ? { emoji: '🎉', text: 'The party is over. Thanks for playing!' }
     : paused ? { emoji: '⏸️', text: 'The DJ paused the game. Hang tight, it will start again soon.' }
-    : party.winnerVisible ? { emoji: '🏆', text: 'We have a winner! That song plays soon. A new vote is starting…' }
-    : between ? { emoji: '🎶', text: 'Enjoy the song! A new vote starts when it ends.' }
+    : party.winnerVisible ? { emoji: '🏆', text: winnerMadeIt ? 'We have a winner! It joined Up Next. A new vote is starting now…' : 'That winner did not have enough votes to beat Up Next. New vote starting now!' }
+    : between ? { emoji: '🎶', text: 'Enjoy the song! A new vote starts in a moment.' }
     : !myVote && party.secondsLeft <= 5 ? { emoji: '⏰', text: 'Hurry! Tap a song now, the vote is almost over!' }
     : !myVote ? { emoji: '👇', text: 'Your turn! Tap the song you want to hear next.' }
     : behind && coins >= 5 ? { emoji: '🚀', text: `Your song is behind by ${gap}. Tap BOOST to give it +6 votes!`, go: { label: 'Boost', to: 'boost' } }
@@ -171,12 +178,13 @@ export function AudienceExperience({ slug, venueName }: { slug: string; venueNam
 
   return <main className="phone-shell audience-screen">
     <header className="audience-header"><a href="/" className="wordmark">MONEY <b>PULLUP!</b></a><button className="help-button" onClick={() => setGuideStep(0)} aria-label="How to play"><CircleHelp /><span>How to play</span></button><button className="sfx-toggle" onClick={toggleMute} aria-pressed={!muted} aria-label={muted ? 'Turn sound effects on' : 'Turn sound effects off'}>{muted ? <VolumeX /> : <Volume2 />}<span>{muted ? 'Sound off' : 'Sound on'}</span></button><div><span>{state?.me?.displayName}</span><strong>{state?.me?.score ?? 0} pts · {state?.me?.coinBalance ?? 0} coins</strong></div></header>
-    <section className="now-playing-strip"><div className="tiny-art">♫</div><div><small>Now playing</small><strong>{current ? `${current.title} · ${current.artist}` : 'Waiting for the first winner…'}</strong>{party.upNext.length > 0 && <small>Up next: {party.upNext.map(song => song.title).join(' · ')}</small>}</div><i>{party.offline ? 'RECONNECTING' : ended ? 'ENDED' : 'LIVE'}</i></section>
+    <section className="now-playing-strip"><div className="tiny-art">♫</div><div className="np-copy"><small>🎵 Playing now · the whole song plays</small><strong>{current ? `${current.title} · ${current.artist}` : 'Waiting for the first winner…'}</strong>{current && <div className="np-progress"><div><i style={{ width: `${songProgress * 100}%` }} /></div><span>{clock(songElapsed)} / {clock(songLength)}</span></div>}</div><i>{party.offline ? 'RECONNECTING' : ended ? 'ENDED' : 'LIVE'}</i></section>
+    <section className="up-next"><p><b>⏭️ Up Next</b> <span>{queueFull ? (cutoff > 0 ? `Full! A song needs more than ${cutoff} votes to get in.` : 'Full! Win a vote to take the last spot.') : `${queueSize - party.upNext.length} open ${queueSize - party.upNext.length === 1 ? 'spot' : 'spots'}. Win a vote to get in!`}</span></p>{party.upNext.length ? <ol>{party.upNext.map((song, index) => <li key={song.id}><i>{index + 1}</i><span>{song.title}</span><small>{Number(song.queuePull ?? 0)} votes</small></li>)}</ol> : <small className="up-next-empty">Nothing yet. The next vote winner goes here.</small>}</section>
     <section className="demo-lobby"><div><Bot /><span><strong>{state?.players.length ?? 0} players in the party</strong><small>{(state?.totals.realPlayers ?? 0) < 4 ? 'Demo players fill empty seats until friends join' : 'Everyone here is real'}</small></span></div><div className="coin-wallet"><Coins /> {state?.me?.coinBalance ?? 0}</div></section>
     <section className="mobile-round" id="battle"><div className={`round-line${urgent ? ' urgent' : ''}`}><span>{roundLabel}</span><strong>{ended || paused || between ? '--:--' : clock(party.secondsLeft)}</strong></div>
       {open && <div className="round-progress"><i style={{ width: `${Math.min(100, (party.secondsLeft / Math.max(1, state?.round.voteSeconds ?? 30)) * 100)}%` }} /></div>}
-      <h1>PICK THE NEXT SONG<br />YOU WANT TO <em>HEAR</em></h1><p>{ended ? 'Thanks for picking! The host has ended the show.' : 'Tap a song. When the clock hits zero, the song with the most votes plays next!'}</p>
-      {party.winnerVisible && state?.lastWinner && <div className="mobile-winner" role="status" aria-live="assertive"><span>🏆 THE WINNER IS</span><h2>{state.lastWinner.title}</h2><p>{state.lastWinner.artist}</p><strong>IT PLAYS NEXT 🎶</strong>{personal && <em className="personal-result">{personal}</em>}</div>}
+      <h1>PICK THE NEXT SONG<br />YOU WANT TO <em>HEAR</em></h1><p>{ended ? 'Thanks for picking! The host has ended the show.' : `Tap a song. Every ${state?.round.voteSeconds ?? 15} seconds the song with the most votes goes into Up Next. The music never stops!`}</p>
+      {party.winnerVisible && state?.lastWinner && <div className="mobile-winner" role="status" aria-live="assertive"><span>🏆 THE WINNER IS</span><h2>{state.lastWinner.title}</h2><p>{state.lastWinner.artist}</p><strong>{winnerMadeIt ? "IT'S IN UP NEXT 🎶" : `NOT ENOUGH VOTES FOR UP NEXT. TRY AGAIN!`}</strong>{personal && <em className="personal-result">{personal}</em>}</div>}
       {!party.winnerVisible && personal && <div className="personal-banner" role="status">{personal}</div>}
       <div className={`coach${!myVote && open ? ' coach-act' : ''}`} role="status" aria-live="polite"><span className="coach-emoji" aria-hidden>{coach.emoji}</span><p>{coach.text}</p>{coach.go && <button onClick={() => coachGo(coach.go!.to)}>{coach.go.label}</button>}</div>
       <div className={`vote-list${open ? '' : ' round-closed'}${open && !myVote ? ' waiting-for-you' : ''}`}>{battle.map((song, index) => {
@@ -223,7 +231,7 @@ const GUIDE_KEY = 'money-pullup:guide-seen';
 const GUIDE = (rules?: { vote: number; picks: number[]; pickWinReward: number; winnerReward: number }) => [
   { emoji: '🎵', title: 'A song is playing', text: 'Everyone in the room is listening to the same music.' },
   { emoji: '👆', title: 'Tap the song you want next', text: 'You will see a few songs. Tap the one you want to hear. That is your pick!' },
-  { emoji: '⏱️', title: 'Watch the clock', text: 'When the clock hits zero, the song with the most votes wins and plays next.' },
+  { emoji: '⏱️', title: 'Watch the clock', text: 'Every few seconds the vote ends. The song with the most votes goes into Up Next. Every song plays all the way through!' },
   { emoji: '⭐', title: 'Choose your Next 3', text: `Pick 3 songs you love. When they show up, they get free extra votes. If one wins, you get +${rules?.pickWinReward ?? 2} points!` },
   { emoji: '🪙', title: 'Win points and coins', text: `If your pick wins, you get +${rules?.winnerReward ?? 3} points and coins. Spend 5 coins on BOOST to give your song +6 votes.` },
 ];

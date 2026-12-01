@@ -6,7 +6,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { clock, partyFetch, useParty } from '@/lib/party-client';
 
 const colors = ['#ccff35', '#ff7033', '#a98fff', '#58d8ff', '#ff5ca8'];
-type YouTubePlayer = { playVideo: () => void; unMute: () => void; mute: () => void; loadVideoById: (id: string) => void; getVideoData?: () => { video_id?: string } };
+type YouTubePlayer = { playVideo: () => void; unMute: () => void; mute: () => void; loadVideoById: (id: string) => void; getVideoData?: () => { video_id?: string }; getDuration?: () => number };
 
 /** The producer key lets this screen report "song finished" so the show moves on. It arrives once via ?key= and is kept on this device. */
 function useStageKey(slug: string) {
@@ -83,6 +83,19 @@ export function StageExperience({ slug }: { slug: string }) {
     if (audioEnabledRef.current) player.current.unMute(); else player.current.mute();
     player.current.playVideo();
   }, [current?.youtubeId]);
+
+  // Check in every 10 seconds so the server knows this screen is playing the whole song (and how long it is).
+  useEffect(() => {
+    if (!key) return;
+    const beat = () => {
+      const song = currentRef.current;
+      const duration = player.current?.getVideoData?.().video_id === song?.youtubeId ? player.current?.getDuration?.() : undefined;
+      void partyFetch(slug, { body: { action: 'stage-progress', key: keyRef.current, songId: song?.id, amount: duration ?? 0 } });
+    };
+    beat();
+    const timer = window.setInterval(beat, 10_000);
+    return () => window.clearInterval(timer);
+  }, [key, slug]);
 
   const enableAudio = () => {
     audioEnabledRef.current = true;
