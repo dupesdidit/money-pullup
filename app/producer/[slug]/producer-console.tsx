@@ -68,6 +68,7 @@ export function ProducerConsole({ slug }: { slug: string }) {
           ? <Button variant="secondary" disabled={busy} onClick={() => run({ action: 'reopen' }, 'Show reopened')}><RotateCcw />Reopen show</Button>
           : <Button variant="secondary" disabled={busy} onClick={() => run({ action: running ? 'pause' : 'resume' }, running ? 'Show flow is safely paused' : 'Autopilot resumed — fresh countdown')}>{running ? <Pause /> : <Play />}{running ? 'Pause autopilot' : 'Resume autopilot'}</Button>}
         <Button variant="outline" onClick={() => window.open(stageLink, 'money-pullup-stage')}><ExternalLink />Open Main Stage</Button>
+        <Button variant="outline" onClick={() => { window.location.href = '/pair'; }}><ExternalLink />Connect a smart TV</Button>
         <Button className="danger-button" disabled={busy || !current || ended} onClick={() => setSkipOpen(open => !open)}><SkipForward />Emergency skip</Button>
         {!ended && <Button variant="destructive" disabled={busy} onClick={async () => { if (!confirmEnd) { setConfirmEnd(true); setNotice('Press End show again to confirm.'); return; } setConfirmEnd(false); await run({ action: 'end' }, 'Show ended'); }}><CircleStop />{confirmEnd ? 'Confirm end' : 'End show'}</Button>}
       </div></div>

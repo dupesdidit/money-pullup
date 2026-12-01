@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { getVenue, playableSongs, type Venue } from '@/lib/venues';
 import type { PartyState } from '@/lib/party-types';
+import { checkProducerKey, sha256 } from '@/lib/producer-key';
 
 // The event authority: every phone, the Main Stage and the producer read and
 // write the same show through this route, so they all see the same round,
@@ -39,10 +40,6 @@ function db() {
   return env.DB;
 }
 
-async function sha256(text: string) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
-}
 
 async function venueFrom(context: RouteContext) {
   const { slug } = await context.params;
@@ -301,13 +298,10 @@ async function getState(venue: Venue, token: string | null): Promise<PartyState>
 // ---------------------------------------------------------------- actions
 
 async function keyMatches(given: string | undefined) {
-  const expected = env.PRODUCER_KEY;
-  if (!expected) throw new HttpError(503, 'Producer controls are not set up: add a PRODUCER_KEY secret to the host.');
-  if (!given) throw new HttpError(403, 'Enter the producer key.');
-  const [a, b] = await Promise.all([sha256(given), sha256(expected)]);
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  if (diff) throw new HttpError(403, 'That producer key is not right.');
+  const result = await checkProducerKey(given);
+  if (result === 'unset') throw new HttpError(503, 'Producer controls are not set up: add a PRODUCER_KEY secret to the host.');
+  if (result === 'missing') throw new HttpError(403, 'Enter the producer key.');
+  if (result === 'wrong') throw new HttpError(403, 'That producer key is not right.');
 }
 
 async function logAction(eventId: string, actionType: string, payload: unknown) {

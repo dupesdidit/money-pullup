@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Bot, KeyRound, Users, Volume2 } from 'lucide-react';
+import { Bot, KeyRound, Play, Users, Volume2 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { clock, partyFetch, useParty } from '@/lib/party-client';
 
@@ -104,6 +104,32 @@ export function StageExperience({ slug }: { slug: string }) {
     player.current?.playVideo();
   };
 
+  // TV remotes: the big start button has focus, and OK/Enter anywhere also starts the sound
+  // (browsers only allow sound after a press). Keep focus on it even if the video grabs it.
+  const startRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (audioEnabled) return;
+    const focus = () => { if (!audioEnabledRef.current) startRef.current?.focus(); };
+    focus();
+    const timer = window.setInterval(focus, 1500);
+    const onKey = (event: KeyboardEvent) => { if (['Enter', ' ', 'MediaPlayPause', 'MediaPlay'].includes(event.key) || event.keyCode === 23) { event.preventDefault(); enableAudio(); } };
+    window.addEventListener('keydown', onKey);
+    return () => { window.clearInterval(timer); window.removeEventListener('keydown', onKey); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audioEnabled]);
+
+  // Keep a TV or laptop screen from going to sleep during the show (where the browser allows it).
+  useEffect(() => {
+    type Lock = { release: () => Promise<void> };
+    const wakeLock = (navigator as Navigator & { wakeLock?: { request: (type: 'screen') => Promise<Lock> } }).wakeLock;
+    if (!wakeLock) return;
+    let lock: Lock | null = null;
+    const grab = () => { if (document.visibilityState === 'visible') wakeLock.request('screen').then(value => { lock = value; }).catch(() => undefined); };
+    grab();
+    document.addEventListener('visibilitychange', grab);
+    return () => { document.removeEventListener('visibilitychange', grab); void lock?.release().catch(() => undefined); };
+  }, []);
+
   const leaderId = state?.songs[0]?.id;
   const visiblePlayers = state?.players ?? [];
   const between = Boolean(state && !state.round.id && !ended);
@@ -115,8 +141,9 @@ export function StageExperience({ slug }: { slug: string }) {
       <div className="stage-votes"><strong>{state?.totals.votes ?? 0}</strong><span>votes in · {state?.totals.pull ?? 0} total<br />scan to pick on your phone</span></div>
       <div className="stage-demo-players"><div className="demo-label"><Bot /> {(state?.totals.realPlayers ?? 0) < 4 ? 'Demo players fill empty seats' : 'The crowd'}</div><div className="demo-row">{visiblePlayers.slice(0, 8).map(person => <div key={person.id} className="demo-player"><i style={{ background: colors[person.id.length % colors.length] }}>{person.displayName.split(' ').map(word => word[0]).join('').slice(0, 2)}</i><span>{person.displayName}<small>{person.isDemo ? 'DEMO' : `${person.score} PTS`}</small></span></div>)}</div></div>
       {party.winnerVisible && state?.lastWinner && <div className="stage-winner" role="status" aria-live="assertive"><span>WINNING PULL</span><h2>{state.lastWinner.title}</h2><p>{state.lastWinner.artist}</p><strong>ADDED TO UP NEXT</strong></div>}
-      <div className="stage-player"><div id="money-pullup-youtube" title={`Money Pullup playback: ${current?.title ?? 'loading'}`} /><button onClick={enableAudio} className={audioEnabled ? 'audio-ready' : ''}><Volume2 /> {audioEnabled ? 'SHOW AUDIO ON' : 'TAP ONCE FOR SHOW AUDIO'}</button>{!key && <p className="stage-key-warning"><KeyRound /> Open this screen from the producer dashboard so finished songs move the show on.</p>}</div>
+      <div className="stage-player"><div id="money-pullup-youtube" title={`Money Pullup playback: ${current?.title ?? 'loading'}`} /><button onClick={enableAudio} tabIndex={audioEnabled ? 0 : -1} className={audioEnabled ? 'audio-ready' : ''}><Volume2 /> {audioEnabled ? 'SHOW AUDIO ON' : 'SOUND IS OFF'}</button>{!key && <p className="stage-key-warning"><KeyRound /> Open this screen from the producer dashboard so finished songs move the show on.</p>}</div>
     </section>
+    {!audioEnabled && !ended && <div className="stage-start" role="dialog" aria-label="Start the music"><button ref={startRef} autoFocus onClick={enableAudio}><Play /> Start the music</button><p>Press <b>OK</b> on the remote, or click.<br /><small>The TV needs one press before it’s allowed to play sound.</small></p></div>}
     <footer className="stage-footer"><div><small>Now playing</small><strong>{current ? `${current.title} · ${current.artist}` : 'Waiting for the first winner…'}</strong></div><div className="stage-prize stage-queue"><small>Up next · Crowd-built playlist</small><strong>{party.upNext.length ? party.upNext.map(song => song.title).join(' · ') : 'The next winning pull will be added here'}</strong></div><div className="stage-qr"><div className="qr-code">{joinUrl && <QRCodeSVG value={joinUrl} size={144} level="H" marginSize={2} bgColor="#ffffff" fgColor="#0b0914" title="Scan to join the Money Pullup lobby" />}</div><span><b>SCAN TO JOIN</b><small>Nothing to download</small></span></div><div className="sponsor-bug">POWERED BY<br /><b>ISLAND WAVE</b></div></footer>
   </main>;
 }
